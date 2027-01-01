@@ -1,16 +1,22 @@
 ﻿# Current footbridge research state
 
-Updated 2027-01-02 02:56 +08:00. [50 walkers](sessions/2027-01-02-023136-fifty.md), [Crowd replay](sessions/2027-01-02-021516-crowd-view.md), [Five-walker segments](sessions/2027-01-02-005429-segments.md), [timed viewer](sessions/2027-01-02-001214-viewer.md), [gait](sessions/2027-01-01-225749-gait.md), [bootstrap](sessions/2026-12-29-161311-bootstrap.md), [GUI viewer](sessions/2026-12-29-171631-gui-viewer.md). [Usage](../../USAGE.md), [diagnosis](../diagnosis.md), [evidence](../../results/evidence.md), [README](../../README.md).
+Updated 2027-01-02 04:23 +08:00. [Recovery](sessions/2027-01-02-042055-restore.md) restored the ten-section files from be0ff11. All 24 tests and the saved span10 audit passed again. [Ten sections and momentum](sessions/2027-01-02-032145-ten.md). [50 walkers](sessions/2027-01-02-023136-fifty.md), [Crowd replay](sessions/2027-01-02-021516-crowd-view.md), [Five-walker segments](sessions/2027-01-02-005429-segments.md), [timed viewer](sessions/2027-01-02-001214-viewer.md), [gait](sessions/2027-01-01-225749-gait.md), [bootstrap](sessions/2026-12-29-161311-bootstrap.md), [GUI viewer](sessions/2026-12-29-171631-gui-viewer.md). [Usage](../../USAGE.md), [diagnosis](../diagnosis.md), [evidence](../../results/evidence.md), [README](../../README.md).
 
 ## Objective and scope
 
-Identify structural, crowd and walking factors that initiate or amplify lateral bridge motion. Keep balance feedback distinct from entrainment and phase order a measured outcome. No human mechanism, critical population or gait validity has been established. The five-robot experiment is illustrative, with rigid translating sections rather than an FEM model or pedestrian behavior. Git has no commits (HEAD unborn); most files are untracked, so do not rely on Git history.
+Identify structural, crowd and walking factors that initiate or amplify lateral bridge motion. Keep balance feedback distinct from entrainment and phase order a measured outcome. No human mechanism, critical population or gait validity has been established. The five-robot experiment is illustrative, with rigid translating sections rather than an FEM model or pedestrian behavior. Session baseline a25be95. Raw simulation outputs are local.
 
-## Fifty walkers
+## Ten-second benchmark
 
-- Replay with `py -3.15 scripts/run_isaac.py scripts/crowd.py --replay results/crowd/crowd50`. Recompute with `py -3.15 scripts/run_isaac.py scripts/crowd.py --robots 50 --gui`. Default duration 3 s for 50, 5 s for five. Ten rows at 1.6 m pitch, five lanes at 1.35 m spacing. Same bridge and force feedback.
-- Seed 42 passed in .kit/crowd50.log, 335.948 s headless Kit time plus 42.070 s viewer Kit time. 142 frames in 3.015 s. 50 upright, 1.62-1.98 m travel, section peaks 10.31-19.12 mm, maximum momentum residual 0.0002771 N s. Independent audit passed for all 100 feet. All 151 pose samples contain 2,300 links.
-- Five-second 50-robot trials failed the unchanged momentum check. See results/crowd/fifty (original layout, step 1959) and fiftyB (shifted -0.2 m, step 1571). Investigate contact readback before longer runs. The shorter duration was selected after these failures. The following five-walker results remain separate.
+- Run `py -3.15 scripts/run_isaac.py scripts/crowd.py --robots 50 --segments 10 --gui` or replay with `--replay results/crowd/span10 --hold`. Windows CPU simulation took about 16 minutes with a concurrent regression. Replay rendered 461 frames in 10.015 s (.kit/spanReplay.log).
+- 40 x 15 m, 3.5 m row and 2.4 m lane pitch. Retained per-section spring and mass for illustration. Narrow trial ten50 lost two robots off the side. No steering or calibrated ankle inertia. Do not infer real pedestrian response.
+- Seed 42, span10 passed 5000 rows, 100 feet on 10 sections, 5.27?6.67 m travel, 4.65?8.07 mm section peaks, 0.0004185 N s worst residual (rounded up). Audit reconstructs every robot impulse from CSV. 24 tests passed. Next verify other seeds and sensitivity to ankle inertia and width.
+
+## Five-section history
+
+- Replay with `py -3.15 scripts/run_isaac.py scripts/crowd.py --replay results/crowd/crowd50`. Recompute with `py -3.15 scripts/run_isaac.py scripts/crowd.py --robots 50 --gui`. Five sections now default to 5 s for both counts. Ten rows at 1.6 m pitch, five lanes at 1.35 m spacing. Same bridge and force feedback.
+- Historical 3 s seed 42 passed in .kit/crowd50.log, 335.948 s headless Kit time plus 42.070 s viewer Kit time. 142 frames in 3.015 s. 50 upright, 1.62-1.98 m travel, section peaks 10.31-19.12 mm, maximum momentum residual 0.0002771 N s. Independent audit passed for all 100 feet. All 151 pose samples contain 2,300 links.
+- Five-second 50-robot trials failed the unchanged momentum check. See results/crowd/fifty (original layout, step 1959) and fiftyB (shifted -0.2 m, step 1571). New 32/8 solver with added ankle inertia passed the original layout in results/crowd/fiftyMotor at 5 s (0.000346 N s). The shorter default was removed. The following five-walker results remain separate.
 
 ## Verified state
 
@@ -19,8 +25,8 @@ Identify structural, crowd and walking factors that initiate or amplify lateral 
 - Seed 42 (`results/crowd/five/`, duplicated byte-for-byte in `results/crowd/timed/`, `results/crowd/shot4/`, `results/crowd/run/` and `results/crowd/run-20270102-020401/`): 5 s after 0.5 s warmup. `results/crowd/run` and `run-20270102-020401` are successful runs of the exact documented command after fixing launcher output mirroring and automatic fresh-output selection. All five robots stayed upright; travel 2.916-3.323 m; minimum pelvis height 0.725-0.745 m. Peak section displacement 1.10-2.92 mm. Worst per-step lateral momentum residual 0.000204 N s (threshold 0.001). Deck target tracking error 1.16e-10 m.
 - Seeded walkers (seed 42): mass 32.85-35.17 kg, mass scale 0.959-1.027, stride scale 0.965-1.038, period 0.790-0.829 s, speed command 0.478-0.534 m/s. Seed changes every draw.
 - `scripts/audit_crowd.py results/crowd/five` passes: 2,500 rows, load-sign and support matching, all ten feet loaded, each foot contacting 1-2 sections, median absolute lateral ankle speed relative to the loaded section 0.0206 m/s. `results/crowd/smallkick` (1 s, kick 0.005 m/s) also passes (500 rows, residual 4.9e-5 N s, relative speed 0.00318 m/s).
-- Offline checks: ruff clean; 21 tests pass, including `tests/test_segments.py` and `tests/test_playback.py` (fake stage/viewer only).
-- Optional kick 0.02 m/s for 1 s reproducibly fails the momentum audit (exit 1, trace kept in `results/crowd/kick-repeat/`): robot 4 has a 1.179 N s single-step discrepancy at step 405 while reported right-foot lateral contact is only about -5 N. The check correctly rejects it; cause is unresolved PhysX contact readback. Use `--kick 0.005` for a passing nonzero example.
+- Offline checks: ruff clean; 24 tests pass, including `tests/test_segments.py` and `tests/test_playback.py` (fake stage/viewer only).
+- The 1 s, 0.02 m/s kick regression now passes in results/crowd/kickMotor (7.13e-5 N s). Original TGS 32/1 oversped g4 right ankle roll at step 404. Raising only its cap for step 405 in a diagnostic removed the jump. Production uses TGS 32/8, 0.005 kg m? extra armature per ankle pitch/roll, original joint limits and unchanged momentum tolerance.
 - Single-walker GUI viewer works: default 960x540 denoised path tracing, playback of recorded poses; earlier evidence `results/platform/play5` (239 frames in 5.02 s, identical CSV). `--quality` gives 1280x720 at four samples. First shader compile took minutes. Interactive `--hold` close remains untested.
 - Previous platform and reduced-order results stand: passive G1 contact checks, 132-row design sweep (no crowd simulation), reduced free-decay/harmonic/synthetic checks. See `results/platform`, `results/design`, `results/reduced`. Do not interpret these as validated human factors.
 
@@ -69,18 +75,18 @@ Single-robot viewer (verified path, separate from crowd playback):
 py -3.15 scripts/run_isaac.py scripts/simulate.py --walk --gui --hold --seconds 5
 ```
 
-Expected default crowd run: `CROWD_STATUS 0`, 2,500 rows, `max_momentum_error_y_ns` 2.037e-4, `max_target_error_m` 1.16e-10, CSV hash matching `results/crowd/five/crowd.csv` (`A37FA77E...E042E`). Confirmed on `results/crowd/run` after the launcher/log fix. Failed trials remain failed: `results/crowd/trial1`, `kick`, `kick-repeat`.
+Historical default before solver changes: `CROWD_STATUS 0`, 2,500 rows, `max_momentum_error_y_ns` 2.037e-4, `max_target_error_m` 1.16e-10, CSV hash matching `results/crowd/five/crowd.csv` (`A37FA77E...E042E`). Confirmed on `results/crowd/run` after the launcher/log fix. Failed trials remain failed: `results/crowd/trial1`, `kick`, `kick-repeat`.
 
 ## Decisions and alternatives
 
 - Sections translate only in lateral Y with individual supports plus neighbor springs/dampers; no torsion, bending or vertical dynamics. This is a reduced-order structural representation coupled to full articulated G1 physics.
-- Contact is measured with tensor contact reports for ankle links against all five kinematic section colliders. Load on each section is the negative summed lateral force on feet; the next bridge step uses that load. Per-robot momentum residuals are checks, not corrections.
+- Contact is measured with tensor contact reports for ankle links against all five or ten kinematic section colliders. Load on each section is the negative summed lateral force on feet; the next bridge step uses that load. Per-robot momentum residuals are checks, not corrections.
 - Robot variation scales all link masses and inertias together (0.95-1.05), sagittal joint excursions (0.96-1.04, leaving roll/yaw intact), period (0.76-0.84 s) and speed command (0.46-0.54 m/s). Actual stride and cadence emerge from closed-loop contact/balance.
 - Validation rejects a trace if momentum residual exceeds 0.001 N s, deck target error exceeds 1e-5 m, nonfinite values appear, or any pelvis drops below 0.5 m / mean support is nonpositive.
 
 ## Open issues and next steps
 
 1. Check interactive close with `--hold` and compare rendering across drivers.
-2. Investigate the 0.02 m/s kick contact-readback discrepancy (single frame, robot 4, step 405) before claiming arbitrary initial deck velocities.
+2. Recheck the seed-42 kick regression after changes to PhysX or the G1 asset.
 3. Extend five-walker runs to multiple seeds and longer durations (watch walk-off, falls and contact errors); report seed-level pass/fail rates.
 4. If structural fidelity matters, add bending/torsion or more modes and compare against the rigid-section model before drawing crowd-threshold conclusions.

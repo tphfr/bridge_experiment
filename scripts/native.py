@@ -31,7 +31,7 @@ def start(render=False, gui=False, quality=False):
     )
 
 
-def light_and_frame(stage, walk=False, crowd=False, *, wide=False):
+def light_and_frame(stage, walk=False, crowd=False, *, wide=False, long_span=False):
     """Light the stage and aim the active GUI viewport at the origin."""
     from pxr import Gf, UsdGeom, UsdLux
 
@@ -49,8 +49,10 @@ def light_and_frame(stage, walk=False, crowd=False, *, wide=False):
         eye, target = [6.5, -9.0, 7.5], [-0.5, 0.0, 0.45]
     if wide:
         eye, target = [2.0, -13.0, 10.5], [0.0, 0.0, 0.5]
+    if long_span:
+        eye, target = [0.0, -26.0, 21.0], [0.0, 0.0, 0.5]
     camera = UsdGeom.Camera.Define(stage, "/BridgeViewCamera")
-    camera.CreateFocalLengthAttr(15.0 if wide else 18.0)
+    camera.CreateFocalLengthAttr(15.0 if wide or long_span else 18.0)
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 1000.0))
     try:
         from isaacsim.core.utils.viewports import set_camera_view

@@ -47,3 +47,20 @@ def test_fifty_walker_layout():
     assert len({p["mass_scale"] for p in people}) == 50
     assert walkers(42) == walkers(42, 5)
     assert [p["x_m"] for p in walkers(42)] == [-4, -1, 1, -1, -4]
+
+
+def test_ten_section_span():
+    bridge = Segments(0.002, count=10)
+    q = v = np.zeros(10)
+    load = np.zeros(10)
+    load[-1] = 100
+    for _ in range(100):
+        q, v = bridge.step(q, v, load)
+    assert np.all(np.diff(q) > 0) and q[0] > 0
+    people = walkers(42, 50, sections=10)
+    starts = np.array([p["x_m"] for p in people])
+    np.testing.assert_allclose(
+        [p["y_m"] for p in people[:5]], [-4.8, -2.4, 0, 2.4, 4.8]
+    )
+    assert len(np.unique(starts)) == 10
+    assert starts.min() > -20 and starts.max() + 7 < 20

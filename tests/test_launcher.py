@@ -51,10 +51,15 @@ def test_log_preserves_exit_and_diagnostics(monkeypatch, status):
     assert bytes(written) == b"first line\nsecond line\n"
 
 
-def test_fifty_gui_records_before_replay(monkeypatch):
+@pytest.mark.parametrize(
+    "options, seconds", [([], "5.0"), (["--segments", "10"], "10.0")]
+)
+def test_fifty_gui_records_before_replay(monkeypatch, options, seconds):
     monkeypatch.syspath_prepend(str(Path("scripts").resolve()))
     import crowd
 
+    assert crowd.deck_width(10) == 15 and crowd.deck_width(5) == 7.5
+    assert crowd.deck_paths(10)[-1] == "/Section_9"
     units, feet = crowd.robot_paths(50)
     assert len(units) == 50 and len(set(feet)) == 100
     assert feet[-2:] == [
@@ -66,12 +71,15 @@ def test_fifty_gui_records_before_replay(monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda self: False)
     monkeypatch.setattr(Path, "mkdir", lambda self, **kwargs: None)
     monkeypatch.setattr(
-        sys, "argv", ["crowd.py", "--robots", "50", "--gui", "--out", str(folder)]
+        sys,
+        "argv",
+        ["crowd.py", "--robots", "50", *options, "--gui", "--out", str(folder)],
     )
 
     def record(cmd, *, check):
         assert cmd[cmd.index("--robots") + 1] == "50"
-        assert cmd[cmd.index("--seconds") + 1] == "3.0"
+        assert cmd[cmd.index("--seconds") + 1] == seconds
+        assert cmd[cmd.index("--segments") + 1] == ("10" if options else "5")
         assert cmd[cmd.index("--out") + 1] == str(folder)
         assert "--record" in cmd and "--gui" not in cmd
         events.append("record")

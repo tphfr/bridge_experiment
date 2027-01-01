@@ -1,4 +1,4 @@
-"""G1s walking on five laterally coupled bridge sections."""
+"""G1s walking on laterally coupled bridge sections."""
 
 import argparse
 import csv
@@ -19,7 +19,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 HZ = 500
 DT = 1 / HZ
 WARMUP = 250
-DECKS = [f"/Section_{i}" for i in range(5)]
+ANKLE_ARMATURE = 0.005  # kg m^2, illustrative reflected motor inertia
+
+
+def deck_width(count):
+    # Leave room for lateral drift during the longer ten-section walk.
+    return 15.0 if count == 10 else 7.5
+
+
+def deck_paths(count):
+    return [f"/Section_{i}" for i in range(count)]
 
 
 def robot_paths(count):
@@ -30,12 +39,20 @@ def robot_paths(count):
     return units, feet
 
 
-def build(stage, people):
+def build(stage, people, count):
     from pxr import PhysxSchema
 
     units, feet = robot_paths(len(people))
     solver = make_stage(stage, len(people), "g1", False, HZ, "air")
+    # One velocity iteration let ankle roll exceed its speed cap. PhysX then
+    # clamped the joint on the next step, changing momentum outside foot contact.
+    solver.update(
+        type="TGS", velocity_iterations=8, added_ankle_armature_kg_m2=ANKLE_ARMATURE
+    )
     for path, person in zip(units, people):
+        PhysxSchema.PhysxArticulationAPI(
+            stage.GetPrimAtPath(path + "/pelvis")
+        ).CreateSolverVelocityIterationCountAttr(solver["velocity_iterations"])
         stage.GetPrimAtPath(path).GetAttribute("xformOp:translate:spawn").Set(
             (person["x_m"], person["y_m"], 0.805)
         )
@@ -43,18 +60,18 @@ def build(stage, people):
         PhysxSchema.PhysxContactReportAPI.Apply(
             stage.GetPrimAtPath(foot)
         ).CreateThresholdAttr(0.0)
-    add_sections(stage, physics=True)
+    add_sections(stage, deck_paths(count), physics=True)
     return solver
 
 
-def add_sections(stage, *, physics):
+def add_sections(stage, sections, *, physics):
     from pxr import UsdGeom, UsdPhysics
 
-    for i, path in enumerate(DECKS):
+    for i, path in enumerate(sections):
         cube = UsdGeom.Cube.Define(stage, path)
         cube.CreateSizeAttr(1.0)
-        cube.AddTranslateOp().Set((4 * (i - 2), 0, -0.1))
-        cube.AddScaleOp().Set((4, 7.5, 0.2))
+        cube.AddTranslateOp().Set((4 * (i - (len(sections) - 1) / 2), 0, -0.1))
+        cube.AddScaleOp().Set((4, deck_width(len(sections)), 0.2))
         cube.CreateDisplayColorAttr(
             [(0.13 + 0.09 * (i % 2), 0.24 + 0.09 * (i % 2), 0.35)]
         )
@@ -76,14 +93,23 @@ def measure(view, sim, people, bridge, args):
     from gait import Gait
 
     ids = np.array([0], np.int32)
-    decks = [view.create_rigid_body_view(path) for path in DECKS]
+    sections = deck_paths(bridge.count)
+    decks = [view.create_rigid_body_view(path) for path in sections]
     targets = [d.get_transforms().copy() for d in decks]
     units, foot_paths = robot_paths(len(people))
     bots = [view.create_articulation_view(p + "/pelvis") for p in units]
-    sensors = [view.create_rigid_contact_view(f, DECKS, 512) for f in foot_paths]
+    sensors = [view.create_rigid_contact_view(f, sections, 512) for f in foot_paths]
     policies = []
     masses = []
     for bot, p in zip(bots, people):
+        # Resolve short ankle contact transients without changing speed caps.
+        armature = bot.get_dof_armatures().copy()
+        names = list(bot.shared_metatype.dof_names)
+        for side in ("left", "right"):
+            for axis in ("roll", "pitch"):
+                armature[0, names.index(f"{side}_ankle_{axis}_joint")] += ANKLE_ARMATURE
+        bot.set_dof_armatures(armature, ids)
+        np.testing.assert_allclose(bot.get_dof_armatures(), armature)
         scale = p["mass_scale"]
         m = bot.get_masses().copy() * scale
         inertia = bot.get_inertias().copy() * scale
@@ -109,6 +135,9 @@ def measure(view, sim, people, bridge, args):
         ]
         for b in bots
     ]
+    # Check speed limits before PhysX can clamp an overspeed joint on the next step.
+    limits = np.stack([b.get_dof_max_velocities()[0] for b in bots])
+    peak_speed = np.zeros(len(bots))
     samples = []
 
     def momentum():
@@ -116,9 +145,9 @@ def measure(view, sim, people, bridge, args):
             [m @ bot.get_link_velocities()[0, :, :3] for m, bot in zip(masses, bots)]
         )
 
-    q = np.zeros(5)
-    v = np.full(5, args.kick)
-    load = np.zeros(5)
+    q = np.zeros(bridge.count)
+    v = np.full(bridge.count, args.kick)
+    load = np.zeros(bridge.count)
     rows = []
     impulse = np.zeros((len(people), 3))
     steps = round(args.seconds * HZ)
@@ -141,6 +170,20 @@ def measure(view, sim, people, bridge, args):
                 d.set_kinematic_targets(target, ids)
         sim.simulate(DT, tick * DT)
         sim.fetch_results()
+        speeds = np.stack([b.get_dof_velocities()[0] for b in bots])
+        ratios = np.abs(speeds) / limits
+        if ratios.max() > 1.001 and peak_speed.max() <= 1.001:
+            robot, joint = np.unravel_index(ratios.argmax(), ratios.shape)
+            print(
+                "OVERSPEED",
+                i,
+                robot,
+                bots[robot].shared_metatype.dof_names[joint],
+                speeds[robot, joint],
+                limits[robot, joint],
+                flush=True,
+            )
+        peak_speed = np.maximum(peak_speed, ratios.max(axis=1))
         if i < 0:
             continue
         if i % HZ == 0:
@@ -156,27 +199,41 @@ def measure(view, sim, people, bridge, args):
             )
         if i == 0:
             continue
-        # Each sensor sees all five colliders, including simultaneous seam contacts.
+        # Each sensor sees all section colliders, including simultaneous seam contacts.
         normal = np.array(
             [c.get_normal_contact_force_matrix(DT)[0].copy() for c in sensors], float
         )
         friction = np.array(
             [c.get_friction_contact_force_matrix(DT)[0].copy() for c in sensors], float
         )
-        contact = (normal + friction).reshape(len(people), 2, 5, 3)
+        contact = (normal + friction).reshape(len(people), 2, bridge.count, 3)
         load = -contact[:, :, :, 1].sum(axis=(0, 1))
         impulse += DT * contact.sum(axis=(1, 2))
-        error = momentum() - initial - impulse
+        delta = momentum() - initial
+        error = delta - impulse
+        worst = int(np.argmax(np.abs(error[:, 1])))
+        residual = abs(error[worst, 1])
+        if (len(people) == 50 and i % 500 == 0) or (
+            residual > 0.001 and (not rows or rows[-1]["momentum_error_y_ns"] <= 0.001)
+        ):
+            print(
+                "BALANCE",
+                i,
+                residual,
+                worst,
+                flush=True,
+            )
         row = {
             "time_s": i * DT,
             "target_error_m": float(np.max(np.abs(actual - q))),
-            "momentum_error_y_ns": float(np.max(np.abs(error[:, 1]))),
+            "momentum_error_y_ns": float(residual),
         }
-        for j in range(5):
+        for j in range(bridge.count):
             row[f"deck{j}_y_m"] = float(actual[j])
             row[f"deck{j}_v_m_s"] = float(decks[j].get_velocities()[0, 1])
             row[f"deck{j}_load_y_n"] = float(load[j])
         for j, b in enumerate(bots):
+            row[f"g{j}_delta_p_y_ns"] = float(delta[j, 1])
             row[f"g{j}_error_y_ns"] = float(error[j, 1])
             xyz = b.get_root_transforms()[0, :3]
             for axis, val in zip("xyz", xyz):
@@ -192,6 +249,7 @@ def measure(view, sim, people, bridge, args):
                     row[f"g{j}_{side}_deck{s}_z_n"] = contact[j, k, s, 2]
         rows.append(row)
     for j, p in enumerate(people):
+        p["peak_joint_speed_ratio"] = float(peak_speed[j])
         p["travel_m"] = float(rows[-1][f"g{j}_x_m"] - origins[j])
         p["min_pelvis_m"] = min(r[f"g{j}_z_m"] for r in rows)
         p["mean_support_n"] = float(
@@ -209,15 +267,15 @@ def experiment(args):
 
     from bridge_experiment.segments import Segments, walkers
 
-    people = walkers(args.seed, args.robots)
-    bridge = Segments(DT)
+    people = walkers(args.seed, args.robots, sections=args.segments)
+    bridge = Segments(DT, count=args.segments)
     ctx = omni.usd.get_context()
     ctx.new_stage()
     stage = ctx.get_stage()
     settings = carb.settings.get_settings()
     settings.set_bool("/physics/updateToUsd", False)
     settings.set_bool("/physics/suppressReadback", False)
-    solver = build(stage, people)
+    solver = build(stage, people, args.segments)
     sid = ctx.get_stage_id()
     sim = omni.physx.get_physx_simulation_interface()
     if not sim.attach_stage(sid):
@@ -234,6 +292,7 @@ def experiment(args):
         writer.writeheader()
         writer.writerows(rows)
     summary = {
+        "segments": bridge.count,
         "robots": len(people),
         "seed": args.seed,
         "hz": HZ,
@@ -243,10 +302,13 @@ def experiment(args):
         "solver": solver,
         "policy": "unitree-motion",
         "walkers": people,
-        "section_size_m": [4, 7.5, 0.2],
+        "section_size_m": [4, deck_width(bridge.count), 0.2],
         "support": asdict(bridge.support),
         "neighbor_ratio": bridge.coupling,
-        "peak_mm": [1000 * max(abs(r[f"deck{j}_y_m"]) for r in rows) for j in range(5)],
+        "peak_mm": [
+            1000 * max(abs(r[f"deck{j}_y_m"]) for r in rows)
+            for j in range(bridge.count)
+        ],
         "max_momentum_error_y_ns": max(r["momentum_error_y_ns"] for r in rows),
         "max_target_error_m": max(r["target_error_m"] for r in rows),
     }
@@ -309,22 +371,26 @@ def replay(folder, app):
     instancer.CreateProtoIndicesAttr(indices)
     instancer.CreatePositionsAttr()
     instancer.CreateOrientationsAttr()
-    add_sections(stage, physics=False)
+    sections = deck_paths(len(samples[0][1]))
+    add_sections(stage, sections, physics=False)
     count = len({path.split("/")[1] for path in paths})
-    light_and_frame(stage, crowd=True, wide=count > 5)
+    light_and_frame(stage, crowd=True, wide=count > 5, long_span=len(sections) == 10)
     print("PLAYBACK_START", count, "robots", len(samples), "samples", flush=True)
-    play(stage, app, [], samples, DECKS, instancer)
+    play(stage, app, [], samples, sections, instancer)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--robots", type=int, choices=(5, 50), default=5)
+    parser.add_argument("--segments", type=int, choices=(5, 10), default=5)
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--gui", action="store_true", help="Compute then watch the run")
     parser.add_argument("--replay", type=Path, help="Watch a recorded output folder")
     parser.add_argument("--hold", action="store_true")
     parser.add_argument(
-        "--seconds", type=float, help="Default: 3 for 50 robots, 5 for five"
+        "--seconds",
+        type=float,
+        help="Default: 10 for ten sections, 5 for five sections",
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -338,7 +404,7 @@ def main():
     parser.add_argument("--no-ros-env", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.seconds is None:
-        args.seconds = 3.0 if args.robots == 50 else 5.0
+        args.seconds = float(args.segments)
     if args.replay:
         args.gui = True
         if not (args.replay / "poses.npz").is_file():
@@ -373,6 +439,8 @@ def main():
                     sys.executable,
                     str(Path(__file__).resolve()),
                     "--record",
+                    "--segments",
+                    str(args.segments),
                     "--robots",
                     str(args.robots),
                     "--out",
