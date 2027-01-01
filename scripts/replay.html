@@ -1,0 +1,56 @@
+﻿<!doctype html>
+<meta charset="utf-8">
+<title>G1 | Deck replay</title>
+<style>
+body{background:#0b1624;color:#edf6ff;font:18px system-ui;max-width:960px;margin:6vh auto;padding:0 3vw}
+canvas{width:100%;background:#112339;border-radius:16px}button{background:#71e1c2;border:0;border-radius:8px;padding:10px 20px;width:100px;font-weight:bold}input{width:70%;vertical-align:middle}p{color:#b7ccdf}output{font-variant-numeric:tabular-nums}
+</style>
+<h1>G1 / Deck replay</h1>
+<p>Isaac Sim link positions · schematic side view · left leg in mint</p>
+<canvas id="scene" width="960" height="420"></canvas>
+<p><output id="metrics"></output></p>
+<button id="play">Pause</button> <input id="seek" aria-label="Frame" type="range" min="0" value="0">
+<script>
+const [links,frames]=/*DATA*/;
+const ctx=document.querySelector('#scene').getContext('2d');
+const slider=document.querySelector('#seek'), button=document.querySelector('#play');
+slider.max=frames.length-1;
+let playing=true;
+function draw(){
+  const [time,y,force,points]=frames[+slider.value];
+  const root=points[links.indexOf('pelvis')];
+  const offset=Math.max(0,root[0]-3.55);
+  const project=([x,b,z])=>[100+198*(x-offset+b*.22),319-198*z-34*b];
+  function line(a,b,color,width){
+    ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
+  }
+  ctx.clearRect(0,0,960,420);
+  ctx.fillStyle='#344d64';ctx.fillRect(0,278,960,90);
+  for(let x=Math.floor(offset);x<offset+5;x++)
+    line(project([x,y-1.2,0]),project([x,y+1.2,0]),'#567086',2);
+  line([0,360],[960,360],'#ffbc57',5);
+  for(const side of ['right','left']){
+    const joint=name=>project(points[links.indexOf(side+'_'+name+'_link')]);
+    const hip=joint('hip_pitch'), knee=joint('knee'), foot=joint('ankle_roll');
+    const shoulder=joint('shoulder_pitch'), elbow=joint('elbow');
+    const color=side==='left'?'#71e1c2':'#7496be';
+    if(side==='left'){
+      line(project(root),shoulder,'#dde9f4',42);
+      line([shoulder[0],shoulder[1]-23],[shoulder[0]+3,shoulder[1]-36],'#edf6ff',31);
+      line([shoulder[0]+6,shoulder[1]-33],[shoulder[0]+15,shoulder[1]-33],'#182537',9);
+    }
+    line(hip,knee,color,20);line(knee,foot,color,16);
+    line([foot[0]-8,foot[1]+8],[foot[0]+22,foot[1]+8],color,11);
+    line(shoulder,elbow,color,14);line(elbow,joint('wrist_yaw'),color,11);
+  }
+  document.querySelector('#metrics').textContent=[
+    time.toFixed(2)+' s','Pelvis x '+root[0].toFixed(2)+' m',
+    'Deck y '+(1000*y).toFixed(2)+' mm','Lateral force '+force.toFixed(1)+' N'
+  ].join('   |   ');
+}
+button.onclick=()=>{playing=!playing;button.textContent=playing?'Pause':'Play'};
+slider.oninput=draw;
+draw();
+setInterval(()=>{if(playing){slider.value=(+slider.value+1)%frames.length;draw()}},40);
+</script>

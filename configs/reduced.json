@@ -1,0 +1,4 @@
+﻿{
+ "mode":{"mass_kg":10000,"frequency_hz":1.0,"damping_ratio":0.01},
+ "runs":[{"load":"free"},{"load":"harmonic","q0_m":0.0},{"load":"synthetic_velocity","gain_ns_m":1600}]
+}

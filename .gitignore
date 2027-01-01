@@ -1,0 +1,15 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+.kit/
+results/*
+!results/.gitkeep
+configs/local.json
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+pytest-cache-files-*/
+/.local/

@@ -1,0 +1,62 @@
+# Bridge research workspace: Python tools and reproducible analysis.
+# Isaac Sim stays in its vendor-provided, separate native installation.
+# See README.md for the native launcher and analysis environment boundary.
+
+[workspace]
+name = "bridge_experiment"
+version = "0.1.0"
+description = "Pedestrian-induced lateral footbridge instability research"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+requires-pixi = ">=0.68.0"
+
+[dependencies]
+python = "3.11.*"
+pip = "*"
+git = "*"
+
+# Reduced-order dynamics and reproducible statistical experiments
+numpy = ">=1.26,<3"
+scipy = ">=1.12,<2"
+pandas = ">=2.2,<4"
+matplotlib = ">=3.8,<4"
+salib = ">=1.5,<2"
+pyyaml = ">=6,<7"
+pydantic = ">=2,<3"
+pyarrow = ">=15"
+h5py = ">=3.10,<4"
+psutil = ">=5.9,<8"
+tqdm = ">=4.66,<5"
+
+# Python project development and packaging
+pytest = ">=8,<10"
+pytest-cov = "*"
+ruff = "*"
+python-build = "*"
+setuptools = "*"
+wheel = "*"
+
+# No ROS 2, MoveIt, PyTorch or CUDA toolkit here by default.
+# Isaac Sim/Lab uses the compatible simulator interpreter and GPU runtime.
+# If needed later, add a separate validated Isaac Lab environment;
+# do not install mismatched simulator dependencies into this workspace.
+
+[tasks]
+# These two work immediately after environment installation.
+gpu = { cmd = "nvidia-smi", description = "Inspect NVIDIA GPU and driver" }
+check-python = { cmd = "python -c \"import sys, numpy, scipy, pandas, SALib; print(sys.version); print('Analysis dependencies OK')\"", description = "Check the analysis environment" }
+
+# Simulator tasks use the vendor launcher. Analysis tasks stay in Pixi.
+doctor = { cmd = "python scripts/doctor.py", description = "Gather system and Isaac Sim diagnostics" }
+sim = { cmd = "python scripts/run_isaac.py scripts/simulate.py", description = "Run a passive G1 contact check on one headless platform" }
+view = { cmd = "python scripts/run_isaac.py scripts/simulate.py --gui --hold", description = "Watch the passive G1 platform test in the Isaac Sim window" }
+benchmark = { cmd = "python scripts/run_isaac.py scripts/benchmark.py", description = "Benchmark real physics throughput" }
+reduced = { cmd = "python -m bridge_experiment.reduced", description = "Run the reduced-order model" }
+sweep = { cmd = "python -m bridge_experiment.sweep", description = "Generate a replicated Sobol design without simulating crowds" }
+analyze = { cmd = "python -m bridge_experiment.analysis", description = "Analyze completed experiment results" }
+test = { cmd = "python -m pytest tests", description = "Run simulator-independent tests" }
+lint = { cmd = "ruff check .", description = "Check Python code quality" }
+format = { cmd = "ruff format .", description = "Format Python source" }
+build = { cmd = "python -m build --wheel --no-isolation", description = "Build the Python project wheel" }
+audit = { cmd = "python scripts/audit.py", description = "Check the initial benchmark and platform records" }
+cache-g1 = { cmd = "python scripts/cache_g1.py", description = "Match local G1 layers to NVIDIA 6.2 metadata on Windows" }
